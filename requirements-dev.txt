@@ -1,0 +1,12 @@
+# Build-time / dev dependencies for the native host.
+#
+# These are NOT shipped with the .exe — PyInstaller bundles requirements.txt
+# (the runtime deps) into the executable. The packages here are tooling
+# used at build time on your dev machine to produce the .exe artifact.
+#
+# Install via:  .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+
+# Bundles native_host.py + runtime deps + Python interpreter into a single
+# Windows .exe. Required to produce dist\faceit_demo_native_host.exe.
+# Version >=6 supports Python 3.12+; earlier versions don't.
+pyinstaller>=6.0

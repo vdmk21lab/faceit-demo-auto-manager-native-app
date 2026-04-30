@@ -4,10 +4,10 @@ __pycache__/
 *$py.class
 *.so
 
-# PyInstaller build artifacts
+# PyInstaller build artifacts (output only — the .spec file defines the
+# build and IS tracked, so we don't ignore *.spec).
 build/
 dist/
-*.spec
 
 # User-specific configuration
 config.json
@@ -17,6 +17,7 @@ config.json
 native_host.log
 
 # Virtual environment
+.venv/
 venv/
 env/
 ENV/

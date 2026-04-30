@@ -28,6 +28,15 @@ except ImportError:
 
 from datetime import datetime
 from path_finder import PathConfigManager
+from version import __version__, SUPPORTED_ACTIONS
+
+# Allow tests / dev environments to advertise a different version than the
+# real one (used for exercising the extension's version-mismatch warning UI).
+ADVERTISED_VERSION = os.environ.get("FACEIT_DEMO_FAKE_VERSION") or __version__
+
+# Characters that are illegal in Windows filenames. The extension already
+# rejects most of these client-side, but we strip defensively here too.
+_INVALID_FILENAME_CHARS = '<>:"/\\|?*'
 
 def get_executable_dir():
     """
@@ -124,6 +133,125 @@ def copy_playdemo_to_clipboard(demo_filename: str) -> dict:
             "command": playdemo_command,
             "message": f"Clipboard error: {str(e)}"
         }
+
+def _sanitize_demo_basename(name: str) -> str:
+    """Strip illegal Windows filename characters and the trailing .dem (if any).
+
+    Returns the basename with no extension; callers append .dem themselves so
+    the collision-suffix logic always operates on the same shape.
+    """
+    name = name.strip()
+    for ch in _INVALID_FILENAME_CHARS:
+        name = name.replace(ch, "")
+    # Strip any path separators that snuck through .replace above.
+    name = name.replace("/", "").replace("\\", "")
+    if name.lower().endswith(".dem"):
+        name = name[: -len(".dem")]
+    # Trim leading/trailing whitespace and dots (Windows rejects trailing dots).
+    name = name.strip(" .")
+    return name
+
+
+def rename_demo_file(current_name: str, new_name: str) -> dict:
+    """Rename a demo in the CS2 csgo folder.
+
+    On collision, appends `_2`, `_3`, ... until a free name is found, matching
+    the suffix style used by `parse_demo_metadata`.
+
+    Args:
+        current_name: existing filename (e.g. "nuke_19oct2025.dem")
+        new_name: user-supplied target name (basename, with or without .dem)
+
+    Returns:
+        dict with status, demo_name (the *actual* name on disk after collision
+        resolution), command (`playdemo {demo_name}`), collision flag,
+        requested_name, and a human-readable message.
+    """
+    try:
+        if not current_name or not new_name:
+            return {
+                "status": "error",
+                "message": "Both current and new names are required."
+            }
+
+        config_manager = PathConfigManager()
+        csgo_folder = config_manager.get_cs2_csgo_path()
+
+        if not csgo_folder:
+            logging.error("CS2 csgo folder not found")
+            return {
+                "status": "error",
+                "message": "CS2 installation not found.",
+                "action_required": "configure_path"
+            }
+
+        current_path = csgo_folder / current_name
+        if not current_path.exists():
+            logging.warning(f"Demo file not found for rename: {current_path}")
+            return {
+                "status": "error",
+                "message": f"Demo file not found: {current_name}",
+                "code": "missing_file"
+            }
+
+        sanitized = _sanitize_demo_basename(new_name)
+        if not sanitized:
+            return {
+                "status": "error",
+                "message": "New name is empty after removing invalid characters."
+            }
+
+        requested_filename = f"{sanitized}.dem"
+        target_path = csgo_folder / requested_filename
+
+        # Renaming to the same name is a no-op success (lets the UI exit edit
+        # mode cleanly without a confusing error).
+        if target_path == current_path:
+            return {
+                "status": "success",
+                "demo_name": current_name,
+                "command": f"playdemo {current_name}",
+                "collision": False,
+                "requested_name": requested_filename,
+                "message": "Name unchanged."
+            }
+
+        final_filename = requested_filename
+        final_path = target_path
+        collision = False
+        counter = 2
+        while final_path.exists() and final_path != current_path:
+            collision = True
+            final_filename = f"{sanitized}_{counter}.dem"
+            final_path = csgo_folder / final_filename
+            counter += 1
+
+        current_path.rename(final_path)
+        logging.info(f"Renamed demo: {current_name} -> {final_filename}")
+
+        if collision:
+            message = (
+                f"Saved as {final_filename} — {requested_filename} already existed."
+            )
+        else:
+            message = f"Renamed to {final_filename}."
+
+        return {
+            "status": "success",
+            "demo_name": final_filename,
+            "command": f"playdemo {final_filename}",
+            "collision": collision,
+            "requested_name": requested_filename,
+            "message": message
+        }
+
+    except Exception as e:
+        logging.error(f"Error renaming demo: {e}", exc_info=True)
+        return {
+            "status": "error",
+            "message": f"Failed to rename demo: {str(e)}"
+        }
+
 
 def delete_demo_file(demo_filename: str) -> dict:
     """
@@ -393,8 +521,19 @@ def main():
             result = delete_demo_file(demo_filename)
             send_message(result)
 
+        elif action == "renameDemo":
+            current_name = received_message.get("currentName")
+            new_name = received_message.get("newName")
+            result = rename_demo_file(current_name, new_name)
+            send_message(result)
+
         elif action == "ping":
-            send_message({"status": "success", "message": "pong"})
+            send_message({
+                "status": "success",
+                "message": "pong",
+                "version": ADVERTISED_VERSION,
+                "supported_actions": SUPPORTED_ACTIONS,
+            })
 
         else:
             logging.warning(f"Unknown action: {action}")

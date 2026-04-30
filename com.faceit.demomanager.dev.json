@@ -1,0 +1,10 @@
+{
+  "name": "com.faceit.demomanager.dev",
+  "description": "Dev native host for FACEIT demo auto manager (talks to unpacked DEV extension)",
+  "path": "C:\\Users\\VadimPrivate\\WebstormProjects\\faceit-demo-manager\\faceit-demo-auto-manager-host\\native_host.bat",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://ldnpcdomlhpboliapjpkjjlaidcndjgg/",
+    "chrome-extension://jhlopmhmnaopgekfhekbinmdbdbopihi/"
+  ]
+}
